@@ -9,12 +9,14 @@
 #   make log                   follow the agent log
 #   make run                   run the freshly built binary in the foreground
 #
-# SIGN_IDENTITY defaults to ad-hoc ("-"): macOS then ties the Screen Recording
-# grant to this exact build, and it has to be granted again after every
-# reinstall. A real signing identity keeps the grant across rebuilds.
+# SIGN_IDENTITY defaults to the self-signed "Local Code Signing" certificate
+# when the login keychain has it (see README), else to ad-hoc ("-"). Ad-hoc
+# ties the Screen Recording grant to this exact build, so it has to be granted
+# again after every reinstall; a certificate keeps the grant across rebuilds.
+LOCAL_IDENTITY := Local Code Signing
 
 VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)
-SIGN_IDENTITY ?= -
+SIGN_IDENTITY ?= $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(LOCAL_IDENTITY)"' && echo '$(LOCAL_IDENTITY)' || echo -)
 MACOS_MIN     ?= 14.0
 ARCH          ?= $(shell uname -m)
 LABEL         := com.falaleev.shotkey

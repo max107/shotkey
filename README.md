@@ -41,12 +41,31 @@ make system-shortcuts-off  # выключить системные Cmd+Shift+3/4
 После `make install` дай доступ: System Settings → Privacy & Security → Screen & System Audio Recording → shotkey.
 Агент перезапускается каждые 10 s и подхватит разрешение сам.
 
-Подпись по умолчанию ad-hoc: macOS привязывает разрешение к конкретной сборке, после каждой
-переустановки его надо выдать заново. С настоящим сертификатом разрешение переживает пересборку:
+Подпись: если в связке ключей login есть сертификат `Local Code Signing`, сборка подписывается им,
+и разрешение переживает пересборку. Без него подпись ad-hoc: macOS привязывает разрешение к конкретной
+сборке, после каждой переустановки его надо выдать заново. Создать самоподписанный сертификат
+(доверие к нему не нужно, `codesign` подписывает и так):
 
 ```sh
-make install SIGN_IDENTITY="Apple Development: …"
+cat > cs.cnf <<EOF
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = Local Code Signing
+[ext]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+EOF
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -config cs.cnf
+/usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -out cs.p12 -passout pass:tmp -name "Local Code Signing"
+security import cs.p12 -k ~/Library/Keychains/login.keychain-db -P tmp -T /usr/bin/codesign
+rm key.pem cs.p12
 ```
+
+Другой сертификат: `make install SIGN_IDENTITY="Apple Development: …"`.
 
 ## Обслуживание
 
