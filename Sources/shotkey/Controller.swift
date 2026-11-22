@@ -10,7 +10,9 @@ final class Controller {
         byReference: true)
 
     func handle(_ action: Action) {
-        guard selection == nil else { return }  // a selection is already on screen
+        log("\(action) pressed")
+        // a second press while the overlay is up starts over instead of being lost
+        selection?.cancel()
         let toClipboard = Output.clipboardByDefault != action.isAlt
         switch action {
         case .screen, .screenAlt:
@@ -50,6 +52,8 @@ final class Controller {
             guard let result else { return }
             Task { @MainActor in
                 do {
+                    // let the app that got the focus back redraw its windows as active
+                    try await Task.sleep(for: .milliseconds(100))
                     let (filter, rect, kind) = try Self.filter(for: result, in: try await content.value)
                     let image = try await Capture.image(filter: filter, sourceRect: rect)
                     self.deliver(image, scale: CGFloat(filter.pointPixelScale), toClipboard: toClipboard, kind: kind, started: started)
@@ -60,6 +64,7 @@ final class Controller {
         }
         self.selection = selection
         selection.begin()
+        log("selection overlay up, \(Int(Date().timeIntervalSince(started) * 1000)) ms after the hotkey")
     }
 
     private static func filter(for result: Selection.Result, in content: SCShareableContent) throws

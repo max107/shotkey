@@ -3,9 +3,10 @@ import AppKit
 /// The Cmd+Shift+4 overlay: drag an area, or press Space and click a window.
 /// Esc cancels.
 ///
-/// One transparent non-activating panel per screen. The panel takes the
-/// keyboard (Esc, Space) without activating shotkey, so the frontmost app
-/// stays active and its windows are captured as they look.
+/// One transparent panel per screen. shotkey activates itself while the
+/// overlay is up: an inactive app can neither set the crosshair cursor nor
+/// rely on getting Esc and Space. The app that was active before gets the
+/// focus back before the capture, so its windows are captured as they look.
 @MainActor
 final class Selection {
     enum Result {
@@ -22,6 +23,7 @@ final class Selection {
     private(set) var hovered: (id: CGWindowID, frame: CGRect)?  // frame in global Cocoa coordinates
 
     private var panels: [OverlayPanel] = []
+    private var previousApp: NSRunningApplication?
     private let finish: (Result?) -> Void
 
     init(finish: @escaping (Result?) -> Void) {
@@ -29,6 +31,7 @@ final class Selection {
     }
 
     func begin() {
+        previousApp = NSWorkspace.shared.frontmostApplication
         let mouse = NSEvent.mouseLocation
         for screen in NSScreen.screens {
             let panel = OverlayPanel(screen: screen, selection: self)
@@ -39,8 +42,11 @@ final class Selection {
                 panel.orderFrontRegardless()
             }
         }
+        NSApp.activate(ignoringOtherApps: true)
         NSCursor.crosshair.set()
     }
+
+    func cancel() { end(nil) }
 
     // MARK: events from the panels (global Cocoa coordinates)
 
@@ -70,8 +76,12 @@ final class Selection {
     func mouseUp(at point: NSPoint) {
         guard mode == .area, dragStart != nil else { return }
         dragCurrent = point
-        guard let screen = dragScreen, let rect = dragRect, rect.width >= 1, rect.height >= 1 else {
-            end(nil)  // a click without a drag, as in macOS, takes nothing
+        // a click without a real drag takes nothing
+        guard let start = dragStart, abs(point.x - start.x) >= 3, abs(point.y - start.y) >= 3,
+            let screen = dragScreen, let rect = dragRect
+        else {
+            log("selection: click without a drag, cancelled")
+            end(nil)
             return
         }
         end(.area(screen, rect))
@@ -80,6 +90,7 @@ final class Selection {
     func keyDown(_ keyCode: UInt16) {
         switch Int(keyCode) {
         case 53:  // Esc
+            log("selection: Esc, cancelled")
             end(nil)
         case 49:  // Space: area ⇄ window, only before a drag
             guard dragStart == nil else { return }
@@ -104,9 +115,11 @@ final class Selection {
     // MARK: private
 
     private func end(_ result: Result?) {
+        guard !panels.isEmpty else { return }  // already ended
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
         NSCursor.arrow.set()
+        previousApp?.activate()
         finish(result)
     }
 
@@ -200,7 +213,7 @@ final class OverlayView: NSView {
     override func mouseDragged(with event: NSEvent) { MainActor.assumeIsolated { selection.mouseDragged(to: global(event)) } }
     override func mouseUp(with event: NSEvent) { MainActor.assumeIsolated { selection.mouseUp(at: global(event)) } }
     override func keyDown(with event: NSEvent) { MainActor.assumeIsolated { selection.keyDown(event.keyCode) } }
-    override func rightMouseDown(with event: NSEvent) { MainActor.assumeIsolated { selection.keyDown(53) } }
+    override func rightMouseDown(with event: NSEvent) { MainActor.assumeIsolated { selection.cancel() } }
 
     override func draw(_ dirtyRect: NSRect) {
         // an almost invisible fill: a fully clear window lets clicks through
