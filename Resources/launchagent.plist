@@ -15,7 +15,7 @@
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
-	<!-- without Screen Recording the agent exits 1; retry every 10 s until granted -->
+	<!-- throttle restarts: the agent exits once Screen Recording is granted, to pick it up -->
 	<key>ThrottleInterval</key>
 	<integer>10</integer>
 	<key>ProcessType</key>

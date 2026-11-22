@@ -17,12 +17,19 @@ func log(_ message: String) {
     FileHandle.standardError.write("\(stamp) shotkey: \(message)\n".data(using: .utf8)!)
 }
 
-// Without the grant every capture fails. Ask once (the system shows its own
-// prompt) and exit; launchd restarts the agent every 10 s until it is granted.
+// Without the grant every capture fails. Every CGRequestScreenCaptureAccess
+// call shows the system prompt again, so ask once and wait in this process;
+// exiting here would make launchd restart the agent and prompt every 10 s.
+// The grant usually shows up only in a new process: exit when it does, and
+// launchd (KeepAlive) starts the agent again.
 if !CGPreflightScreenCaptureAccess() {
     CGRequestScreenCaptureAccess()
     log("no Screen Recording permission: System Settings → Privacy & Security → Screen & System Audio Recording → shotkey")
-    exit(1)
+    while !CGPreflightScreenCaptureAccess() {
+        sleep(10)
+    }
+    log("Screen Recording granted, restarting")
+    exit(0)
 }
 
 // top-level code runs on the main thread
