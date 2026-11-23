@@ -1,15 +1,14 @@
 import Carbon.HIToolbox
 
-/// The four system screenshot shortcuts. "Alt" is the Control variant, which
-/// sends the shot to the other destination (clipboard instead of a file, or
-/// the other way round), as in macOS.
+/// The area screenshot shortcuts. "Alt" is the Control variant, which sends
+/// the shot to the other destination (clipboard instead of a file, or the
+/// other way round), as in macOS. Cmd+Shift+3 (whole screen) is not taken on
+/// purpose: it is retired, and the system shortcut stays off as well.
 enum Action: UInt32 {
-    case screen = 1  // Cmd+Shift+3
-    case screenAlt  // Ctrl+Cmd+Shift+3
-    case area  // Cmd+Shift+4
+    case area = 3  // Cmd+Shift+4
     case areaAlt  // Ctrl+Cmd+Shift+4
 
-    var isAlt: Bool { self == .screenAlt || self == .areaAlt }
+    var isAlt: Bool { self == .areaAlt }
 }
 
 /// Global hotkeys through Carbon RegisterEventHotKey: no Accessibility grant
@@ -41,8 +40,6 @@ enum HotKeys {
 
         let base = UInt32(cmdKey | shiftKey)
         let ctrl = base | UInt32(controlKey)
-        register(kVK_ANSI_3, base, .screen)
-        register(kVK_ANSI_3, ctrl, .screenAlt)
         register(kVK_ANSI_4, base, .area)
         register(kVK_ANSI_4, ctrl, .areaAlt)
     }

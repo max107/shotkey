@@ -1,10 +1,10 @@
 # shotkey
 
-Скриншоты по Cmd+Shift+3 / Cmd+Shift+4 в macOS без системного процесса `screencapture`.
+Скриншоты по Cmd+Shift+4 в macOS без системного процесса `screencapture`.
+Cmd+Shift+3 упразднён: shotkey его не берёт, системный шорткат выключен.
 
 | Клавиши | Действие |
 | --- | --- |
-| Cmd+Shift+3 | весь экран под курсором |
 | Cmd+Shift+4 | выделенная область; Space — окно под курсором, клик снимает его; Esc или правый клик — отмена |
 | + Ctrl | в другое место: в файл, если по умолчанию буфер обмена, и наоборот |
 
@@ -35,7 +35,7 @@
 ```sh
 make                       # build/shotkey.app
 make install               # ~/Applications/shotkey.app + LaunchAgent com.falaleev.shotkey
-make system-shortcuts-off  # выключить системные Cmd+Shift+3/4, иначе система перехватит их первой
+make system-shortcuts-off  # выключить системные Cmd+Shift+3/4: 4 иначе перехватит система, 3 упразднён
 ```
 
 После `make install` дай доступ: System Settings → Privacy & Security → Screen & System Audio Recording → shotkey.

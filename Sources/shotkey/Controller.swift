@@ -13,31 +13,7 @@ final class Controller {
         log("\(action) pressed")
         // a second press while the overlay is up starts over instead of being lost
         selection?.cancel()
-        let toClipboard = Output.clipboardByDefault != action.isAlt
-        switch action {
-        case .screen, .screenAlt:
-            Task { await captureScreen(toClipboard: toClipboard) }
-        case .area, .areaAlt:
-            startSelection(toClipboard: toClipboard)
-        }
-    }
-
-    /// Cmd+Shift+3: the whole display under the mouse pointer.
-    private func captureScreen(toClipboard: Bool) async {
-        let started = Date()
-        do {
-            let content = try await Capture.shareableContent()
-            let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
-                ?? NSScreen.screens[0]
-            guard let display = Capture.display(for: screen, in: content) else {
-                throw CaptureError.noDisplay
-            }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
-            let image = try await Capture.image(filter: filter, sourceRect: nil)
-            deliver(image, scale: CGFloat(filter.pointPixelScale), toClipboard: toClipboard, kind: "screen", started: started)
-        } catch {
-            log("screen capture failed: \(error)")
-        }
+        startSelection(toClipboard: Output.clipboardByDefault != action.isAlt)
     }
 
     /// Cmd+Shift+4: a dragged area, or a window after Space.
