@@ -1,12 +1,14 @@
 import AppKit
+import CoreGraphics
 
 /// The Cmd+Shift+4 overlay: drag an area, or press Space and click a window.
 /// Esc cancels.
 ///
-/// One transparent panel per screen. shotkey activates itself while the
-/// overlay is up: an inactive app can neither set the crosshair cursor nor
-/// rely on getting Esc and Space. The app that was active before gets the
-/// focus back before the capture, so its windows are captured as they look.
+/// One transparent panel per screen. The panels are non-activating: they
+/// become key without activating shotkey, so the active app keeps the focus
+/// and the menu bar, and its windows are captured as they look. Esc and
+/// Space reach the key panel. The crosshair needs BackgroundCursor: the
+/// window server ignores cursor changes from an inactive app.
 @MainActor
 final class Selection {
     enum Result {
@@ -23,7 +25,6 @@ final class Selection {
     private(set) var hovered: (id: CGWindowID, frame: CGRect)?  // frame in global Cocoa coordinates
 
     private var panels: [OverlayPanel] = []
-    private var previousApp: NSRunningApplication?
     private let finish: (Result?) -> Void
 
     init(finish: @escaping (Result?) -> Void) {
@@ -31,7 +32,6 @@ final class Selection {
     }
 
     func begin() {
-        previousApp = NSWorkspace.shared.frontmostApplication
         let mouse = NSEvent.mouseLocation
         for screen in NSScreen.screens {
             let panel = OverlayPanel(screen: screen, selection: self)
@@ -42,8 +42,21 @@ final class Selection {
                 panel.orderFrontRegardless()
             }
         }
-        NSApp.activate(ignoringOtherApps: true)
+        // shotkey stays inactive, and the window server ignores cursor
+        // changes from a background app unless its connection allows them
+        BackgroundCursor.allow()
         NSCursor.crosshair.set()
+        // the window server puts back the cursor of the app under the pointer
+        // once the panels are on screen; set it again after that
+        for delay in [0.0, 0.05, 0.15] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, !self.panels.isEmpty else { return }
+                NSCursor.crosshair.set()
+            }
+        }
+        // the terminal hides the pointer while typing and only shows it on
+        // mouse moves; unhide it so the crosshair is there from the start
+        CGDisplayShowCursor(CGMainDisplayID())
     }
 
     func cancel() { end(nil) }
@@ -53,6 +66,7 @@ final class Selection {
     func mouseMoved(to point: NSPoint) {
         NSCursor.crosshair.set()
         if mode == .window { updateHovered(at: point) }
+        redraw()  // the window highlight follows the pointer
     }
 
     func mouseDown(at point: NSPoint) {
@@ -118,8 +132,7 @@ final class Selection {
         guard !panels.isEmpty else { return }  // already ended
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
-        NSCursor.arrow.set()
-        previousApp?.activate()
+        NSCursor.arrow.set()  // the active app sets its own cursor on the next move
         finish(result)
     }
 
@@ -159,6 +172,33 @@ final class Selection {
     }
 }
 
+/// Lets this inactive app set the cursor. The window server gives the cursor
+/// to the foreground app and drops NSCursor.set() from any other one; the
+/// private connection property "SetsCursorInBackground" lifts that for this
+/// process. It is set once and stays for the life of the connection.
+@MainActor
+enum BackgroundCursor {
+    private static var allowed = false
+
+    static func allow() {
+        guard !allowed else { return }
+        let cid = CGSDefaultConnection()
+        let err = CGSSetConnectionProperty(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+        if err == 0 {
+            allowed = true
+        } else {
+            log("cursor: SetsCursorInBackground failed (\(err)), the crosshair may not show")
+        }
+    }
+}
+
+// private SkyLight calls, re-exported by CoreGraphics
+@_silgen_name("_CGSDefaultConnection")
+private func CGSDefaultConnection() -> Int32
+
+@_silgen_name("CGSSetConnectionProperty")
+private func CGSSetConnectionProperty(_ cid: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef) -> Int32
+
 /// A borderless panel over one screen, above everything, in every Space.
 final class OverlayPanel: NSPanel {
     init(screen: NSScreen, selection: Selection) {
@@ -193,7 +233,7 @@ final class OverlayView: NSView {
         super.init(frame: frame)
         addTrackingArea(
             NSTrackingArea(
-                rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+                rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                 owner: self))
     }
 
@@ -206,8 +246,6 @@ final class OverlayView: NSView {
         window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
-    override func mouseEntered(with event: NSEvent) { NSCursor.crosshair.set() }
     override func mouseMoved(with event: NSEvent) { MainActor.assumeIsolated { selection.mouseMoved(to: global(event)) } }
     override func mouseDown(with event: NSEvent) { MainActor.assumeIsolated { selection.mouseDown(at: global(event)) } }
     override func mouseDragged(with event: NSEvent) { MainActor.assumeIsolated { selection.mouseDragged(to: global(event)) } }
@@ -224,22 +262,26 @@ final class OverlayView: NSView {
             guard let origin = window?.frame.origin else { return }
             switch selection.mode {
             case .area:
-                guard let rect = selection.dragRect else { return }
-                let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
-                guard local.intersects(bounds) else { return }
-                NSColor(white: 0.6, alpha: 0.25).setFill()
-                local.fill()
-                NSColor(white: 1, alpha: 0.9).setStroke()
-                let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
-                border.lineWidth = 1
-                border.stroke()
-                drawSize(of: rect, near: selection.dragCurrent.map { NSPoint(x: $0.x - origin.x, y: $0.y - origin.y) })
+                if let rect = selection.dragRect {
+                    let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
+                    if local.intersects(bounds) {
+                        NSColor(white: 0.6, alpha: 0.25).setFill()
+                        local.fill()
+                        NSColor(white: 1, alpha: 0.9).setStroke()
+                        let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
+                        border.lineWidth = 1
+                        border.stroke()
+                        drawSize(of: rect, near: selection.dragCurrent.map { NSPoint(x: $0.x - origin.x, y: $0.y - origin.y) })
+                    }
+                }
             case .window:
-                guard let hovered = selection.hovered else { return }
-                let local = hovered.frame.offsetBy(dx: -origin.x, dy: -origin.y)
-                guard local.intersects(bounds) else { return }
-                NSColor.systemBlue.withAlphaComponent(0.25).setFill()
-                local.fill()
+                if let hovered = selection.hovered {
+                    let local = hovered.frame.offsetBy(dx: -origin.x, dy: -origin.y)
+                    if local.intersects(bounds) {
+                        NSColor.systemBlue.withAlphaComponent(0.25).setFill()
+                        local.fill()
+                    }
+                }
             }
         }
     }

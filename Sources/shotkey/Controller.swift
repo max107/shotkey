@@ -28,8 +28,6 @@ final class Controller {
             guard let result else { return }
             Task { @MainActor in
                 do {
-                    // let the app that got the focus back redraw its windows as active
-                    try await Task.sleep(for: .milliseconds(100))
                     let (filter, rect, kind) = try Self.filter(for: result, in: try await content.value)
                     let image = try await Capture.image(filter: filter, sourceRect: rect)
                     self.deliver(image, scale: CGFloat(filter.pointPixelScale), toClipboard: toClipboard, kind: kind, started: started)
