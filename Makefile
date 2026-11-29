@@ -1,9 +1,9 @@
-# shotkey: Cmd+Shift+4 screenshots through ScreenCaptureKit (Cmd+Shift+3 retired).
+# shotkey: Cmd+Shift+4 screenshots and Cmd+Shift+3 silent screen recordings through ScreenCaptureKit.
 #
 #   make                       build build/shotkey.app (release, signed)
 #   make install               copy the app to ~/Applications, start it as a LaunchAgent
 #   make uninstall             stop it, remove the LaunchAgent and the app
-#   make system-shortcuts-off  turn off the system Cmd+Shift+3/4 shortcuts (shotkey takes 4, 3 stays dead)
+#   make system-shortcuts-off  turn off the system Cmd+Shift+3/4 shortcuts (shotkey takes both)
 #   make system-shortcuts-on   turn them back on
 #   make status                launchd state of the agent
 #   make log                   follow the agent log

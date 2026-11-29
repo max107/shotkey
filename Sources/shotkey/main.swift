@@ -1,5 +1,5 @@
-// shotkey: Cmd+Shift+4 screenshots without the system screencapture
-// process. Cmd+Shift+3 is retired on purpose.
+// shotkey: Cmd+Shift+4 screenshots and Cmd+Shift+3 silent screen recordings
+// without the system screencapture process.
 //
 // /usr/sbin/screencapture links AudioToolbox and asks AudioComponentRegistrar
 // for components at launch. When the registrar has idled out, its cold start
