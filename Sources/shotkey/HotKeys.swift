@@ -1,12 +1,13 @@
 import Carbon.HIToolbox
 
-/// The area screenshot shortcuts. "Alt" is the Control variant, which sends
-/// the shot to the other destination (clipboard instead of a file, or the
-/// other way round), as in macOS. Cmd+Shift+3 (whole screen) is not taken on
-/// purpose: it is retired, and the system shortcut stays off as well.
+/// The shortcuts. The area screenshot's "Alt" is the Control variant, which
+/// sends the shot to the other destination (clipboard instead of a file, or
+/// the other way round), as in macOS. Cmd+Shift+3 records the screen; the
+/// system shortcut stays off, so it is shotkey's.
 enum Action: UInt32 {
     case area = 3  // Cmd+Shift+4
     case areaAlt  // Ctrl+Cmd+Shift+4
+    case record  // Cmd+Shift+3
 
     var isAlt: Bool { self == .areaAlt }
 }
@@ -42,6 +43,7 @@ enum HotKeys {
         let ctrl = base | UInt32(controlKey)
         register(kVK_ANSI_4, base, .area)
         register(kVK_ANSI_4, ctrl, .areaAlt)
+        register(kVK_ANSI_3, base, .record)
     }
 
     private static func register(_ key: Int, _ modifiers: UInt32, _ action: Action) {

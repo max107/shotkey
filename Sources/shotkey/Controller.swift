@@ -1,19 +1,73 @@
 import AppKit
 import ScreenCaptureKit
 
-/// Routes a hotkey to a capture and delivers the image.
+/// Routes a hotkey to a capture and delivers the image, or to a recording.
 @MainActor
 final class Controller {
     private var selection: Selection?
+    /// The running recording, until its file is final or it failed.
+    private var recording: Recording?
+    /// Between the end of the selection and the stream running.
+    private var recordingStarting = false
     private let shutter = NSSound(
         contentsOfFile: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif",
         byReference: true)
 
     func handle(_ action: Action) {
         log("\(action) pressed")
+        if action == .record {
+            handleRecord()
+            return
+        }
         // a second press while the overlay is up starts over instead of being lost
         selection?.cancel()
         startSelection(toClipboard: Output.clipboardByDefault != action.isAlt)
+    }
+
+    /// Cmd+Shift+3: stops the running recording, else picks what to record.
+    /// Screenshots are not affected by a recording.
+    private func handleRecord() {
+        if let recording {
+            recording.stop()  // ignored while the file is being finalized
+            return
+        }
+        if recordingStarting {
+            log("recording is starting, ignored")
+            return
+        }
+        // a second press while an overlay is up starts over instead of being lost
+        selection?.cancel()
+        startRecordingSelection()
+    }
+
+    /// Cmd+Shift+3: a dragged area, a window after Space, or a click for the
+    /// whole screen.
+    private func startRecordingSelection() {
+        let selection = Selection(purpose: .recording) { [weak self] result in
+            guard let self else { return }
+            self.selection = nil
+            guard let result else { return }
+            self.recordingStarting = true
+            Task { @MainActor in
+                defer { self.recordingStarting = false }
+                do {
+                    // fetched after the overlay: a fresh list finds the window,
+                    // and the delay does not matter for a recording
+                    let content = try await Capture.shareableContent()
+                    let (filter, rect, kind) = try Self.filter(for: result, in: content)
+                    let recording = try await Recording.start(filter: filter, sourceRect: rect, kind: kind) { [self] ended in
+                        if self.recording === ended { self.recording = nil }
+                    }
+                    // it may have ended already, before this line
+                    if !recording.hasEnded { self.recording = recording }
+                } catch {
+                    log("recording failed: \(error)")
+                }
+            }
+        }
+        self.selection = selection
+        selection.begin()
+        log("recording selection overlay up")
     }
 
     /// Cmd+Shift+4: a dragged area, or a window after Space.
@@ -41,8 +95,11 @@ final class Controller {
         log("selection overlay up, \(Int(Date().timeIntervalSince(started) * 1000)) ms after the hotkey")
     }
 
-    private static func filter(for result: Selection.Result, in content: SCShareableContent) throws
-        -> (SCContentFilter, CGRect?, String)
+    /// The red dot of a recording is not excluded: the menu bar with every
+    /// status item is one WindowServer window, so it shows whenever the
+    /// recorded area covers the menu bar.
+    private static func filter(for result: Selection.Result, in content: SCShareableContent)
+        throws -> (SCContentFilter, CGRect?, String)
     {
         switch result {
         case let .area(screen, rect):
@@ -53,6 +110,9 @@ final class Controller {
                 y: screen.frame.maxY - rect.maxY,
                 width: rect.width, height: rect.height)
             return (SCContentFilter(display: display, excludingWindows: []), source, "area")
+        case let .screen(screen):
+            guard let display = Capture.display(for: screen, in: content) else { throw CaptureError.noDisplay }
+            return (SCContentFilter(display: display, excludingWindows: []), nil, "screen")
         case let .window(id):
             guard let window = content.windows.first(where: { $0.windowID == id }) else {
                 throw CaptureError.noWindow(id)

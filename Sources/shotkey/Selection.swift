@@ -1,8 +1,9 @@
 import AppKit
 import CoreGraphics
 
-/// The Cmd+Shift+4 overlay: drag an area, or press Space and click a window.
-/// Esc cancels.
+/// The Cmd+Shift+4 and Cmd+Shift+3 overlay: drag an area, or press Space and
+/// click a window. Esc cancels. For a recording a click without a drag takes
+/// the whole screen instead of cancelling.
 ///
 /// One transparent panel per screen. The panels are non-activating: they
 /// become key without activating shotkey, so the active app keeps the focus
@@ -14,9 +15,13 @@ final class Selection {
     enum Result {
         case area(NSScreen, CGRect)  // global Cocoa coordinates
         case window(CGWindowID)
+        case screen(NSScreen)  // recording only: a click without a drag
     }
 
     enum Mode { case area, window }
+
+    /// What the selection is for. Only the click without a drag differs.
+    enum Purpose { case screenshot, recording }
 
     private(set) var mode = Mode.area
     private(set) var dragStart: NSPoint?
@@ -25,9 +30,11 @@ final class Selection {
     private(set) var hovered: (id: CGWindowID, frame: CGRect)?  // frame in global Cocoa coordinates
 
     private var panels: [OverlayPanel] = []
+    private let purpose: Purpose
     private let finish: (Result?) -> Void
 
-    init(finish: @escaping (Result?) -> Void) {
+    init(purpose: Purpose = .screenshot, finish: @escaping (Result?) -> Void) {
+        self.purpose = purpose
         self.finish = finish
     }
 
@@ -90,6 +97,15 @@ final class Selection {
     func mouseUp(at point: NSPoint) {
         guard mode == .area, dragStart != nil else { return }
         dragCurrent = point
+        // a recording takes the whole screen on a click without a drag at all
+        // (a thin strip is still a miss)
+        if purpose == .recording, let start = dragStart, abs(point.x - start.x) < 3, abs(point.y - start.y) < 3,
+            let screen = dragScreen ?? NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) })
+        {
+            log("selection: click without a drag, whole screen")
+            end(.screen(screen))
+            return
+        }
         // a click without a real drag takes nothing
         guard let start = dragStart, abs(point.x - start.x) >= 3, abs(point.y - start.y) >= 3,
             let screen = dragScreen, let rect = dragRect
