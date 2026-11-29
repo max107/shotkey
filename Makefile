@@ -17,7 +17,7 @@ LOCAL_IDENTITY := Local Code Signing
 
 VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)
 SIGN_IDENTITY ?= $(shell security find-identity -p codesigning 2>/dev/null | grep -q '"$(LOCAL_IDENTITY)"' && echo '$(LOCAL_IDENTITY)' || echo -)
-MACOS_MIN     ?= 14.0
+MACOS_MIN     ?= 15.0
 ARCH          ?= $(shell uname -m)
 LABEL         := com.falaleev.shotkey
 
