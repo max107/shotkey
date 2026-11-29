@@ -24,6 +24,7 @@ final class Recording: NSObject {
     private let started = Date()
     private var stoppedAt: Date?
     private var statusItem: NSStatusItem?
+    private var framePanel: RecordingFrame?
     private var watchdog: Task<Void, Never>?
     private var onEnd: ((Recording) -> Void)?
 
@@ -45,10 +46,12 @@ final class Recording: NSObject {
     }
 
     /// Starts recording the filter's content, or `sourceRect` inside it
-    /// (display points, origin top left), and shows the red dot. `onEnd` runs
-    /// once, when the recording is over for whatever reason.
+    /// (display points, origin top left), and shows the red dot and, around
+    /// `frame` (global Cocoa coordinates), a red frame. `onEnd` runs once,
+    /// when the recording is over for whatever reason.
     static func start(
-        filter: SCContentFilter, sourceRect: CGRect?, kind: String, onEnd: @escaping (Recording) -> Void
+        filter: SCContentFilter, sourceRect: CGRect?, kind: String, frame: CGRect?,
+        onEnd: @escaping (Recording) -> Void
     ) async throws -> Recording {
         let directory = try recordingsDirectory()
         removeOldRecordings(in: directory)
@@ -100,6 +103,7 @@ final class Recording: NSObject {
             stream: stream, output: output, events: events, url: url, pixelSize: (width, height), onEnd: onEnd)
         box.recording = recording
         recording.showIndicator()
+        if let frame { recording.framePanel = RecordingFrame(around: frame) }
         log("recording started (\(kind), \(width)x\(height))")
         return recording
     }
@@ -201,7 +205,10 @@ final class Recording: NSObject {
         statusItem = item
     }
 
+    /// Takes away the red dot and the red frame.
     private func removeIndicator() {
+        framePanel?.orderOut(nil)
+        framePanel = nil
         guard let item = statusItem else { return }
         NSStatusBar.system.removeStatusItem(item)
         statusItem = nil
@@ -264,6 +271,40 @@ final class Recording: NSObject {
             n += 1
         }
         return url
+    }
+}
+
+/// A red ring just outside the recorded area. It lies wholly outside the
+/// captured rectangle, so it never shows on the video even without
+/// `sharingType = .none`, and clicks go through it.
+private final class RecordingFrame: NSPanel {
+    static let width: CGFloat = 2
+
+    init(around rect: CGRect) {
+        let outer = rect.insetBy(dx: -Self.width, dy: -Self.width)
+        super.init(contentRect: outer, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        ignoresMouseEvents = true
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        sharingType = .none
+        setFrame(outer, display: false)
+        contentView = RingView(frame: NSRect(origin: .zero, size: outer.size))
+        orderFrontRegardless()
+    }
+
+    private final class RingView: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            let ring = NSBezierPath(rect: bounds)
+            ring.append(NSBezierPath(rect: bounds.insetBy(dx: RecordingFrame.width, dy: RecordingFrame.width)))
+            ring.windingRule = .evenOdd
+            NSColor.systemRed.setFill()
+            ring.fill()
+        }
     }
 }
 

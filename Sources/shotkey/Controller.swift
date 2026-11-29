@@ -55,7 +55,9 @@ final class Controller {
                     // and the delay does not matter for a recording
                     let content = try await Capture.shareableContent()
                     let (filter, rect, kind) = try Self.filter(for: result, in: content)
-                    let recording = try await Recording.start(filter: filter, sourceRect: rect, kind: kind) { [self] ended in
+                    let recording = try await Recording.start(
+                        filter: filter, sourceRect: rect, kind: kind, frame: Self.frame(of: result, in: content)
+                    ) { [self] ended in
                         if self.recording === ended { self.recording = nil }
                     }
                     // it may have ended already, before this line
@@ -68,6 +70,23 @@ final class Controller {
         self.selection = selection
         selection.begin()
         log("recording selection overlay up")
+    }
+
+    /// Where the red frame goes, in global Cocoa coordinates: the area, or the
+    /// window where it is when the recording starts. None for a whole screen.
+    private static func frame(of result: Selection.Result, in content: SCShareableContent) -> CGRect? {
+        switch result {
+        case let .area(_, rect):
+            return rect
+        case .screen:
+            return nil
+        case let .window(id):
+            // SCWindow.frame has its origin at the top left of the primary display
+            guard let window = content.windows.first(where: { $0.windowID == id }) else { return nil }
+            let primaryHeight = NSScreen.screens[0].frame.height
+            let f = window.frame
+            return CGRect(x: f.minX, y: primaryHeight - f.maxY, width: f.width, height: f.height)
+        }
     }
 
     /// Cmd+Shift+4: a dragged area, or a window after Space.
