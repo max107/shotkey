@@ -1,5 +1,7 @@
 # shotkey
 
+[English](README.en.md)
+
 Скриншоты по Cmd+Shift+4 и запись экрана без звука по Cmd+Shift+3 в macOS без системного процесса `screencapture`.
 
 | Клавиши | Действие |
